@@ -1,0 +1,41 @@
+name: Store-Bilder erneuern
+
+# Ersetzt App-Symbol (512x512) und Funktionsgrafik (1024x500) im Play-Store-Eintrag (Sprache de-DE).
+# Wird nur von Hand gestartet. Benötigt das Secret PLAY_SERVICE_ACCOUNT_JSON.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bilder hochladen
+        env:
+          SA_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          pip install -q google-auth requests
+          python3 - <<'PY'
+          import os, json, requests
+          from google.oauth2 import service_account
+          from google.auth.transport.requests import Request
+          creds = service_account.Credentials.from_service_account_info(json.loads(os.environ["SA_JSON"]), scopes=["https://www.googleapis.com/auth/androidpublisher"])
+          creds.refresh(Request())
+          H = {"Authorization": "Bearer " + creds.token}
+          pkg = "de.videoteiler.app"
+          base = f"https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{pkg}"
+          up = f"https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications/{pkg}"
+          r = requests.post(base + "/edits", headers=H, json={}); r.raise_for_status()
+          edit = r.json()["id"]
+          for typ, path in (("icon", "store/icon-512.png"), ("featureGraphic", "store/feature-1024x500.png")):
+              d = requests.delete(f"{base}/edits/{edit}/listings/de-DE/{typ}", headers=H)
+              print("löschen", typ, d.status_code, d.text[:200])
+              with open(path, "rb") as f:
+                  u = requests.post(f"{up}/edits/{edit}/listings/de-DE/{typ}", headers={**H, "Content-Type": "image/png"}, data=f.read())
+              print("hochladen", typ, u.status_code, u.text[:300]); u.raise_for_status()
+          c = requests.post(f"{base}/edits/{edit}:commit", headers=H)
+          print("commit", c.status_code, c.text[:400]); c.raise_for_status()
+          PY
